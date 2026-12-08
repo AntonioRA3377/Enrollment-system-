@@ -6,7 +6,7 @@
 <div class="container mt-4">
     <h2 class="mb-4">System Overview & Analytics</h2>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin-bottom: 30px;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 20px; margin-bottom: 30px;">
         <div style="background: #0d6efd; color: #fff; padding: 20px; border-radius: 8px;">
             <h5 style="margin: 0;">Total Students</h5>
             <h1 style="margin: 10px 0 0 0;">{{ total_students }}</h1>
@@ -30,7 +30,7 @@
 
     <div style="background: #fff; padding: 20px; border-radius: 8px; border: 1px solid #ddd;">
         <h4>Recent System Audit Activity</h4>
-        <table class="table table-sm table-striped" style="width: 100%; margin-top: 15px;">
+        <div class="table-responsive"><table class="table table-sm table-striped" style="width: 100%; margin-top: 15px;">
             <thead>
                 <tr>
                     <th>Action</th>
@@ -51,7 +51,7 @@
                 </tr>
                 {% endfor %}
             </tbody>
-        </table>
+        </table></div>
     </div>
 </div>
 {% endblock %}
