@@ -1,39 +1,42 @@
 {% extends "base.html" %}
 
-{% block title %}Student Roster - Lab 18{% endblock %}
+{% block title %}Student Roster - Enrollment System{% endblock %}
 
 {% block content %}
-<div class="container mt-4">
-    <div style="display: flex; justify-content: space-between; align-items: center;" class="mb-3">
-        <h2>Student Management Roster</h2>
-        <div style="display: flex; gap: 8px;">
-            <a href="{{ '/export_students_csv' }}" class="btn btn-success" style="padding: 8px 14px; text-decoration: none; background: #198754; color: #ffffff; border-radius: 4px; font-weight: bold;">
-                 Export CSV
+<div class="container py-2 py-md-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 toolbar-responsive">
+        <div>
+            <h2 class="mb-0">Student Management Roster</h2>
+            <p class="text-muted small mb-0">Manage enrolled students, profiles, and academic records</p>
+        </div>
+        <div class="d-flex gap-2 toolbar-actions-responsive">
+            <a href="{{ '/export_students_csv' }}" class="btn btn-success fw-bold">
+                <i class="bi bi-download me-1"></i> Export CSV
             </a>
-            <a href="{{ url_for('student_new') }}" class="btn btn-primary" style="padding: 8px 14px; text-decoration: none; background: #0d6efd; color: #ffffff; border-radius: 4px;">
-                + Add New Student
+            <a href="{{ url_for('student_new') }}" class="btn btn-primary fw-bold">
+                <i class="bi bi-person-plus-fill me-1"></i> Add Student
             </a>
         </div>
     </div>
 
-    <!-- Bulk Import Accordion Form -->
-    <div style="background: #f8f9fa; padding: 15px; border-radius: 6px; margin-bottom: 20px; border: 1px solid #e0e0e0;">
-        <form method="POST" action="{{ '/import_students_csv' }}" enctype="multipart/form-data" style="display: flex; align-items: center; gap: 15px;">
-            <label style="font-weight: bold; margin: 0; white-space: nowrap;">Bulk Onboard via CSV:</label>
-            <input type="file" name="file" accept=".csv" class="form-control" required style="padding: 5px;">
-            <button type="submit" class="btn btn-success" style="padding: 6px 16px; background: #198754; color: white; border: none; border-radius: 4px; white-space: nowrap;">
-                 Upload & Import
+    <!-- Bulk Import Form -->
+    <div class="bg-light p-3 rounded border mb-3">
+        <form method="POST" action="{{ '/import_students_csv' }}" enctype="multipart/form-data" class="d-flex align-items-center gap-3 bulk-import-responsive">
+            <label class="fw-bold mb-0 text-nowrap">Bulk Onboard CSV:</label>
+            <input type="file" name="file" accept=".csv" class="form-control mt-0" required>
+            <button type="submit" class="btn btn-success text-nowrap">
+                <i class="bi bi-upload me-1"></i> Upload &amp; Import
             </button>
         </form>
     </div>
 
     <!-- Search & Filter Form -->
-    <form method="GET" action="{{ url_for('students') }}" class="row g-3 mb-4" style="display: flex; gap: 10px; background: #f8f9fa; padding: 15px; border-radius: 6px;">
+    <form method="GET" action="{{ url_for('students') }}" class="d-flex gap-2 bg-light p-3 rounded border mb-4 filter-bar-responsive">
         <div style="flex: 2;">
-            <input type="text" name="q" value="{{ query }}" class="form-control" placeholder="Search by name or student #..." style="width: 100%; padding: 8px;">
+            <input type="text" name="q" value="{{ query }}" class="form-control mt-0" placeholder="Search by name, email, or student #...">
         </div>
         <div style="flex: 1;">
-            <select name="program_id" class="form-select" style="width: 100%; padding: 8px;">
+            <select name="program_id" class="form-select mt-0">
                 <option value="">All Programs</option>
                 {% for p in programs %}
                 <option value="{{ p.program_id }}" {% if selected_program == p.program_id|string %}selected{% endif %}>
@@ -42,59 +45,118 @@
                 {% endfor %}
             </select>
         </div>
-        <div>
-            <button type="submit" class="btn btn-secondary" style="padding: 8px 16px;">Filter</button>
-            <a href="{{ url_for('students') }}" class="btn btn-outline-secondary" style="padding: 8px 12px; text-decoration: none;">Reset</a>
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-secondary">Filter</button>
+            <a href="{{ url_for('students') }}" class="btn btn-outline-secondary">Reset</a>
         </div>
     </form>
 
     <!-- Roster Table -->
-    <table class="table table-striped" style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-        <thead>
-            <tr style="background: #212529; color: #ffffff;">
-                <th style="padding: 12px; text-align: left; color: #ffffff;">Student #</th>
-                <th style="padding: 12px; text-align: left; color: #ffffff;">Full Name</th>
-                <th style="padding: 12px; text-align: left; color: #ffffff;">Email</th>
-                <th style="padding: 12px; text-align: left; color: #ffffff;">Program</th>
-                <th style="padding: 12px; text-align: center; color: #ffffff;">Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for s in students %}
-            <tr style="border-bottom: 1px solid #ddd;">
-                <td style="padding: 10px;"><strong>{{ s.student_number }}</strong></td>
-                <td style="padding: 10px;">{{ s.first_name }} {{ s.last_name }}</td>
-                <td style="padding: 10px;">{{ s.email }}</td>
-                <td style="padding: 10px;">{{ s.program_code or 'Unassigned' }}</td>
-                <td style="padding: 10px; text-align: center;">
-                    <a href="{{ url_for('student_profile', student_id=s.student_id) }}" class="btn btn-sm btn-info" style="margin-right: 5px; color: #fff; text-decoration: none; padding: 5px 10px; background: #0dcaf0; border-radius: 4px; font-size: 0.85rem;">View</a> <a href="/student/{{ s.student_id }}/enrollment" class="btn btn-sm btn-warning text-dark" style="padding: 3px 8px;">Enroll</a>
-                    <a href="{{ url_for('statement_of_account', student_id=s.student_id) }}" class="btn btn-sm btn-secondary" style="color: #fff; text-decoration: none; padding: 5px 10px; background: #6c757d; border-radius: 4px; font-size: 0.85rem;">SOA</a>
-                </td>
-            </tr>
-            {% else %}
-            <tr>
-                <td colspan="5" style="text-align: center; padding: 20px;">No students match the current criteria.</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    <div class="table-responsive mb-3">
+        <table class="table table-striped table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>Student #</th>
+                    <th>Full Name</th>
+                    <th>Email</th>
+                    <th>Program</th>
+                    <th class="text-center">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in students %}
+                <tr>
+                    <td><strong>{{ s.student_number }}</strong></td>
+                    <td>{{ s.first_name }} {{ s.last_name }}</td>
+                    <td>{{ s.email }}</td>
+                    <td>{{ s.program_code or 'Unassigned' }}</td>
+                    <td class="text-center">
+                        <div class="d-inline-flex flex-wrap justify-content-center gap-1">
+                            <a href="{{ url_for('student_profile', student_id=s.student_id) }}" class="btn btn-sm btn-info text-white">View</a>
+                            <a href="/student/{{ s.student_id }}/enrollment" class="btn btn-sm btn-warning text-dark">Enroll</a>
+                            <a href="{{ url_for('statement_of_account', student_id=s.student_id) }}" class="btn btn-sm btn-secondary">SOA</a>
+                            <button type="button"
+                                    class="btn btn-sm btn-danger"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#unenrollModal"
+                                    data-student-id="{{ s.student_id }}"
+                                    data-student-name="{{ s.first_name }} {{ s.last_name }}"
+                                    data-student-number="{{ s.student_number }}">
+                                <i class="bi bi-person-x-fill"></i> Unenroll
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center py-4 text-muted">No students match the current criteria.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 
     <!-- Pagination Controls -->
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px;">
-        <p style="margin: 0; color: #555;">Showing Page <strong>{{ page }}</strong> of <strong>{{ total_pages }}</strong> (Total: {{ total_count }} students)</p>
-        <div style="display: flex; gap: 8px;">
+    <div class="d-flex justify-content-between align-items-center mt-3 pagination-responsive">
+        <p class="mb-0 text-muted small">Showing Page <strong>{{ page }}</strong> of <strong>{{ total_pages }}</strong> (Total: {{ total_count }} students)</p>
+        <div class="d-flex gap-2">
             {% if page > 1 %}
-            <a href="{{ url_for('students', page=page-1, q=query, program_id=selected_program) }}" style="padding: 6px 14px; text-decoration: none; background: #0d6efd; color: #fff; border-radius: 4px; font-weight: 500;">&laquo; Previous</a>
+            <a href="{{ url_for('students', page=page-1, q=query, program_id=selected_program) }}" class="btn btn-sm btn-primary">&laquo; Previous</a>
             {% else %}
-            <span style="padding: 6px 14px; border: 1px solid #ddd; background: #e9ecef; color: #6c757d; border-radius: 4px; cursor: not-allowed;">&laquo; Previous</span>
+            <span class="btn btn-sm btn-outline-secondary disabled">&laquo; Previous</span>
             {% endif %}
 
             {% if page < total_pages %}
-            <a href="{{ url_for('students', page=page+1, q=query, program_id=selected_program) }}" style="padding: 6px 14px; text-decoration: none; background: #0d6efd; color: #fff; border-radius: 4px; font-weight: 500;">Next &raquo;</a>
+            <a href="{{ url_for('students', page=page+1, q=query, program_id=selected_program) }}" class="btn btn-sm btn-primary">Next &raquo;</a>
             {% else %}
-            <span style="padding: 6px 14px; border: 1px solid #ddd; background: #e9ecef; color: #6c757d; border-radius: 4px; cursor: not-allowed;">Next &raquo;</span>
+            <span class="btn btn-sm btn-outline-secondary disabled">Next &raquo;</span>
             {% endif %}
         </div>
     </div>
 </div>
+
+<!-- Permanent Unenroll & Erase Data Confirmation Modal -->
+<div class="modal fade" id="unenrollModal" tabindex="-1" aria-labelledby="unenrollModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-danger">
+      <div class="modal-header bg-danger text-white">
+        <h5 class="modal-title" id="unenrollModalLabel">
+          <i class="bi bi-exclamation-triangle-fill me-2"></i>Confirm Permanent Unenrollment
+        </h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-2">Are you sure you want to completely unenroll <strong id="modalStudentName"></strong> (<span id="modalStudentNumber"></span>)?</p>
+        <div class="alert alert-danger py-2 mb-0 small">
+          <strong>Warning:</strong> This action cannot be undone. All course enrollments, assessments, fee balances, payment history, login credentials, and student profile data will be permanently erased from the system.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <form id="unenrollConfirmForm" method="POST" action="" class="m-0">
+          <button type="submit" class="btn btn-danger fw-bold">
+            <i class="bi bi-trash3-fill me-1"></i> Yes, Unenroll &amp; Erase Data
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var unenrollModal = document.getElementById('unenrollModal');
+  if (unenrollModal) {
+    unenrollModal.addEventListener('show.bs.modal', function (event) {
+      var btn = event.relatedTarget;
+      var sid = btn.getAttribute('data-student-id');
+      var sname = btn.getAttribute('data-student-name');
+      var snum = btn.getAttribute('data-student-number');
+      document.getElementById('modalStudentName').textContent = sname;
+      document.getElementById('modalStudentNumber').textContent = snum;
+      document.getElementById('unenrollConfirmForm').action = '/student/' + sid + '/unenroll';
+    });
+  }
+});
+</script>
 {% endblock %}

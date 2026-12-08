@@ -184,6 +184,85 @@ def student_new():
     conn.close()
     return render_template('student_form.html', programs=programs)
 
+
+@app.route('/student/<int:student_id>/unenroll', methods=['POST'])
+@login_required
+def student_unenroll(student_id):
+    if session.get('role') != 'admin':
+        flash('Only administrators can unenroll and erase student records.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
+        student = cursor.fetchone()
+        if not student:
+            flash('Student record not found.', 'danger')
+            return redirect(url_for('students'))
+
+        full_name = f"{student.get('first_name', '')} {student.get('last_name', '')}".strip()
+        student_num = student.get('student_number', '')
+        profile_img = student.get('profile_image')
+
+        cursor.execute("SHOW TABLES")
+        existing_tables = {list(r.values())[0] for r in cursor.fetchall()}
+
+        def table_has_col(tbl, col):
+            if tbl not in existing_tables:
+                return False
+            cursor.execute(f"SHOW COLUMNS FROM `{tbl}` LIKE %s", (col,))
+            return cursor.fetchone() is not None
+
+        cursor.execute("SELECT enrollment_id FROM enrollments WHERE student_id = %s", (student_id,))
+        enrollment_ids = [r['enrollment_id'] for r in cursor.fetchall()]
+
+        if enrollment_ids:
+            placeholders = ", ".join(["%s"] * len(enrollment_ids))
+            if table_has_col('payments', 'enrollment_id'):
+                cursor.execute(f"DELETE FROM payments WHERE enrollment_id IN ({placeholders})", enrollment_ids)
+            if table_has_col('fees', 'enrollment_id'):
+                cursor.execute(f"DELETE FROM fees WHERE enrollment_id IN ({placeholders})", enrollment_ids)
+            if table_has_col('assessments', 'enrollment_id'):
+                cursor.execute(f"DELETE FROM assessments WHERE enrollment_id IN ({placeholders})", enrollment_ids)
+            if table_has_col('enrollment_items', 'enrollment_id'):
+                cursor.execute(f"DELETE FROM enrollment_items WHERE enrollment_id IN ({placeholders})", enrollment_ids)
+
+        for tbl in ('payments', 'fees', 'assessments', 'enrollments', 'users'):
+            if table_has_col(tbl, 'student_id'):
+                cursor.execute(f"DELETE FROM `{tbl}` WHERE student_id = %s", (student_id,))
+
+        cursor.execute("DELETE FROM students WHERE student_id = %s", (student_id,))
+
+        if 'audit_logs' in existing_tables:
+            try:
+                cursor.execute(
+                    "INSERT INTO audit_logs (action, details) VALUES (%s, %s)",
+                    ('UNENROLL_STUDENT', f"Permanently unenrolled and erased {full_name} ({student_num})")
+                )
+            except Exception:
+                pass
+
+        conn.commit()
+
+        if profile_img and profile_img != 'default_avatar.png':
+            img_path = os.path.join(app.config.get('UPLOAD_FOLDER', 'static/uploads'), profile_img)
+            if os.path.exists(img_path):
+                try:
+                    os.remove(img_path)
+                except OSError:
+                    pass
+
+        flash(f"Student {full_name} ({student_num}) has been unenrolled and all records were permanently erased.", 'success')
+    except Exception as e:
+        conn.rollback()
+        flash(f"Failed to unenroll student: {str(e)}", 'danger')
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for('students'))
+
 @app.route('/student/<int:student_id>')
 @login_required
 def student_profile(student_id):
