@@ -24,13 +24,18 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+from dotenv import load_dotenv
+load_dotenv()
+
 def get_db_connection():
+    db_host = os.getenv('DB_HOST', '127.0.0.1')
     return mysql.connector.connect(
-        host='localhost',
-        user='root',
-        password='admin1234',
-        database='enrollment_system_db',
-        port=3306
+        host=db_host,
+        user=os.getenv('DB_USER', 'root'),
+        password=os.getenv('DB_PASSWORD', 'admin1234'),
+        database=os.getenv('DB_NAME', 'enrollment_system_db'),
+        port=int(os.getenv('DB_PORT', 3306)),
+        ssl_disabled=db_host in ('127.0.0.1', 'localhost')
     )
 
 def login_required(f):
