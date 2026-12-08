@@ -664,22 +664,116 @@ def course_new():
 
 
 
-@app.route('/student/<int:student_id>/enrollment', endpoint='student_enrollment')
-@app.route('/enrollment/<int:student_id>')
+@app.route('/student/<int:student_id>/enrollment', methods=['GET', 'POST'], endpoint='student_enrollment')
+@app.route('/enrollment/<int:student_id>', methods=['GET', 'POST'], endpoint='enroll')
 @login_required
 def student_enrollment_action(student_id):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
+
     cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
     student = cursor.fetchone()
-    cursor.close()
-    conn.close()
-    
     if not student:
+        cursor.close()
+        conn.close()
         flash('Student record not found.', 'danger')
         return redirect(url_for('students'))
-        
-    return redirect(f'/reports/student_enrollment?student_id={student_id}')
+
+    cursor.execute("SHOW COLUMNS FROM course_offerings")
+    co_cols = {c['Field'] for c in cursor.fetchall()}
+    sec_col = 'section_name' if 'section_name' in co_cols else ('section' if 'section' in co_cols else None)
+    cap_col = 'capacity' if 'capacity' in co_cols else ('max_students' if 'max_students' in co_cols else None)
+    sched_col = 'schedule' if 'schedule' in co_cols else None
+    room_col = 'room' if 'room' in co_cols else None
+
+    cursor.execute("SHOW COLUMNS FROM courses")
+    c_cols = {c['Field'] for c in cursor.fetchall()}
+    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
+
+    if request.method == 'POST':
+        offering_ids = request.form.getlist('offering_ids')
+        if not offering_ids:
+            cursor.close()
+            conn.close()
+            flash('Please select at least one course offering to enroll.', 'warning')
+            return redirect(url_for('enroll', student_id=student_id))
+
+        try:
+            cursor.execute("SHOW TABLES")
+            existing_tables = {list(r.values())[0] for r in cursor.fetchall()}
+
+            cursor.execute("SHOW COLUMNS FROM enrollments")
+            enr_cols = {c['Field'] for c in cursor.fetchall()}
+
+            already_enrolled = set()
+            if 'offering_id' in enr_cols:
+                cursor.execute("SELECT offering_id FROM enrollments WHERE student_id = %s", (student_id,))
+                already_enrolled = {str(r['offering_id']) for r in cursor.fetchall() if r.get('offering_id')}
+            if 'enrollment_items' in existing_tables:
+                cursor.execute("SELECT ei.offering_id FROM enrollment_items ei JOIN enrollments e ON ei.enrollment_id = e.enrollment_id WHERE e.student_id = %s", (student_id,))
+                already_enrolled.update(str(r['offering_id']) for r in cursor.fetchall() if r.get('offering_id'))
+
+            added_count = 0
+            for oid in offering_ids:
+                if str(oid) in already_enrolled:
+                    continue
+
+                if 'offering_id' in enr_cols:
+                    if 'status' in enr_cols and 'enrollment_date' in enr_cols:
+                        cursor.execute("INSERT INTO enrollments (student_id, offering_id, enrollment_date, status) VALUES (%s, %s, NOW(), 'Enrolled')", (student_id, oid))
+                    elif 'enrollment_date' in enr_cols:
+                        cursor.execute("INSERT INTO enrollments (student_id, offering_id, enrollment_date) VALUES (%s, %s, NOW())", (student_id, oid))
+                    else:
+                        cursor.execute("INSERT INTO enrollments (student_id, offering_id) VALUES (%s, %s)", (student_id, oid))
+                    new_enr_id = cursor.lastrowid
+                else:
+                    cursor.execute("INSERT INTO enrollments (student_id, enrollment_date) VALUES (%s, NOW())", (student_id,))
+                    new_enr_id = cursor.lastrowid
+
+                if 'enrollment_items' in existing_tables and new_enr_id:
+                    try:
+                        cursor.execute("INSERT INTO enrollment_items (enrollment_id, offering_id) VALUES (%s, %s)", (new_enr_id, oid))
+                    except Exception:
+                        pass
+
+                added_count += 1
+
+            conn.commit()
+            if added_count > 0:
+                flash(f"Successfully enrolled {student['first_name']} {student['last_name']} in {added_count} course(s)!", 'success')
+            else:
+                flash('Student is already enrolled in all selected course offerings.', 'info')
+            return redirect(url_for('student_profile', student_id=student_id))
+        except Exception as e:
+            conn.rollback()
+            flash(f'Enrollment failed: {str(e)}', 'danger')
+        finally:
+            cursor.close()
+            conn.close()
+        return redirect(url_for('enroll', student_id=student_id))
+
+    sec_expr = f"co.`{sec_col}`" if sec_col else "'A'"
+    cap_expr = f"COALESCE(co.`{cap_col}`, 40)" if cap_col else "40"
+    sched_expr = f"co.`{sched_col}`" if sched_col else "'TBA'"
+    room_expr = f"co.`{room_col}`" if room_col else "'TBA'"
+
+    sql_offerings = (
+        f"SELECT co.offering_id, c.course_code, COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
+        f"COALESCE(c.units, 3) AS units, {sec_expr} AS section_name, {sched_expr} AS schedule, "
+        f"{room_expr} AS room, {cap_expr} AS capacity, "
+        f"(SELECT COUNT(*) FROM enrollments e WHERE e.offering_id = co.offering_id) AS enrolled_count "
+        f"FROM course_offerings co JOIN courses c ON co.course_id = c.course_id ORDER BY c.course_code"
+    )
+    cursor.execute(sql_offerings)
+    offerings = cursor.fetchall()
+
+    cursor.execute("SELECT offering_id FROM enrollments WHERE student_id = %s", (student_id,))
+    enrolled_offering_ids = {r['offering_id'] for r in cursor.fetchall()}
+
+    cursor.close()
+    conn.close()
+
+    return render_template('enrollment_form.html', student=student, offerings=offerings, enrolled_offering_ids=enrolled_offering_ids)
 
 
 

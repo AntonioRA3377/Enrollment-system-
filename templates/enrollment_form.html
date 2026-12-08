@@ -1,56 +1,73 @@
 {% extends "base.html" %}
 
-{% block title %}Enroll Courses{% endblock %}
+{% block title %}Enroll Courses - {{ student.first_name }} {{ student.last_name }}{% endblock %}
 
 {% block content %}
-<div class="container mt-4">
-    <h2>Course Enrollment - {{ student.first_name }} {{ student.last_name }}</h2>
-    <p class="text-muted">Student No: <strong>{{ student.student_number }}</strong></p>
+<div class="container py-2 py-md-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 toolbar-responsive">
+        <div>
+            <h2 class="mb-1">Course Enrollment</h2>
+            <p class="text-muted mb-0">
+                Student: <strong>{{ student.first_name }} {{ student.last_name }}</strong> ({{ student.student_number }})
+            </p>
+        </div>
+        <a href="{{ url_for('student_profile', student_id=student.student_id) }}" class="btn btn-outline-secondary btn-sm">
+            View Student Profile
+        </a>
+    </div>
     <hr>
 
     <form method="POST" action="{{ url_for('enroll', student_id=student.student_id) }}">
-        <div class="table-wrap">
-            <table class="table">
-                <thead>
+        <div class="table-responsive mb-3">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-dark">
                     <tr>
-                        <th scope="col">Select</th>
+                        <th scope="col" class="text-center" style="width: 80px;">Select</th>
                         <th scope="col">Course Code</th>
                         <th scope="col">Title</th>
                         <th scope="col">Section</th>
-                        <th scope="col">Schedule</th>
-                        <th scope="col">Units</th>
-                        <th scope="col">Slots Available</th>
+                        <th scope="col">Schedule &amp; Room</th>
+                        <th scope="col" class="text-center">Units</th>
+                        <th scope="col" class="text-center">Slots</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for o in offerings %}
                     <tr>
-                        <td>
-                            {% if o.enrolled_count < o.capacity %}
-                                <input type="checkbox" name="offering_ids" value="{{ o.offering_id }}">
+                        <td class="text-center">
+                            {% if o.offering_id in enrolled_offering_ids %}
+                                <span class="badge bg-success">Enrolled</span>
+                            {% elif o.enrolled_count < o.capacity %}
+                                <input type="checkbox"
+                                       class="form-check-input m-0"
+                                       style="width: 1.2rem; height: 1.2rem; cursor: pointer;"
+                                       name="offering_ids"
+                                       value="{{ o.offering_id }}">
                             {% else %}
-                                <span class="badge danger" style="color: red; font-weight: bold;">FULL</span>
+                                <span class="badge bg-danger">FULL</span>
                             {% endif %}
                         </td>
-                        <td>{{ o.course_code }}</td>
+                        <td><strong>{{ o.course_code }}</strong></td>
                         <td>{{ o.course_title }}</td>
-                        <td>{{ o.section_name }}</td>
+                        <td>{{ o.section_name or 'A' }}</td>
                         <td>{{ o.schedule or 'TBA' }} ({{ o.room or 'TBA' }})</td>
-                        <td>{{ o.units }}</td>
-                        <td>{{ o.enrolled_count }} / {{ o.capacity }}</td>
+                        <td class="text-center">{{ o.units }}</td>
+                        <td class="text-center">{{ o.enrolled_count }} / {{ o.capacity }}</td>
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="7" class="text-center">No course offerings available.</td>
+                        <td colspan="7" class="text-center py-4 text-muted">No course offerings available.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
 
-        <div class="mt-4 d-flex justify-content-between">
+        <div class="mt-4 d-flex justify-content-between gap-2 toolbar-responsive">
             <a href="{{ url_for('students') }}" class="btn btn-secondary">Cancel</a>
-            <button type="submit" class="btn btn-success">Validate & Enroll</button>
+            <button type="submit" class="btn btn-success fw-bold">
+                <i class="bi bi-check2-circle me-1"></i> Validate &amp; Enroll Selected Courses
+            </button>
         </div>
     </form>
 </div>
