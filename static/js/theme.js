@@ -408,3 +408,40 @@
         applyTheme(currentTheme);
     });
 })();
+
+
+// System-Wide Click Ripple & Smooth Page Transition Handlers
+(function () {
+    if (window.__ENROLLSYS_MOTION_LOADED__) return;
+    window.__ENROLLSYS_MOTION_LOADED__ = true;
+
+    document.addEventListener('pointerdown', function (e) {
+        const target = e.target.closest('.btn, button, .dock-item, .sidebar-nav-item, .dock-sheet-item, .action-btn');
+        if (!target || target.disabled) return;
+        const rect = target.getBoundingClientRect();
+        const size = Math.max(rect.width, rect.height);
+        const ripple = document.createElement('span');
+        ripple.className = 'sys-click-ripple';
+        ripple.style.width = ripple.style.height = size + 'px';
+        ripple.style.left = (e.clientX - rect.left - size / 2) + 'px';
+        ripple.style.top = (e.clientY - rect.top - size / 2) + 'px';
+        target.appendChild(ripple);
+        ripple.addEventListener('animationend', function () { ripple.remove(); });
+    });
+
+    document.addEventListener('click', function (e) {
+        const link = e.target.closest('a[href]');
+        if (!link) return;
+        const href = link.getAttribute('href');
+        if (!href || href.startsWith('#') || href.startsWith('javascript:') ||
+            link.target === '_blank' || link.hasAttribute('download') ||
+            e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (link.origin === window.location.origin && link.pathname !== window.location.pathname) {
+            document.body.classList.add('page-leaving');
+        }
+    });
+
+    window.addEventListener('pageshow', function () {
+        document.body.classList.remove('page-leaving');
+    });
+})();

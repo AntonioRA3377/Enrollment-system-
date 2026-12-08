@@ -269,24 +269,65 @@ def student_profile(student_id):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
 
-    cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
-    student = cursor.fetchone()
+    try:
+        cursor.execute(
+            "SELECT s.*, p.program_code, p.program_name FROM students s "
+            "LEFT JOIN programs p ON s.program_id = p.program_id WHERE s.student_id = %s",
+            (student_id,)
+        )
+        student = cursor.fetchone()
+    except Exception:
+        cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
+        student = cursor.fetchone()
 
     if not student:
+        cursor.close()
+        conn.close()
         flash('Student not found.', 'danger')
         return redirect(url_for('students'))
 
-    cursor.execute("""SELECT e.*, c.course_code, c.course_code AS course_name, c.units
-        FROM enrollments e
-        JOIN course_offerings co ON e.offering_id = co.offering_id
-        JOIN courses c ON co.course_id = c.course_id
-        WHERE e.student_id = %s""", (student_id,))
-    enrolled_courses = cursor.fetchall()
+    cursor.execute("SHOW COLUMNS FROM courses")
+    c_cols = {c['Field'] for c in cursor.fetchall()}
+    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
+
+    enrolled_courses = []
+    try:
+        cursor.execute(
+            f"SELECT e.*, c.course_code, COALESCE(c.`{title_col}`, c.course_code) AS course_name, COALESCE(c.units, 3) AS units "
+            "FROM enrollments e "
+            "JOIN course_offerings co ON e.offering_id = co.offering_id "
+            "JOIN courses c ON co.course_id = c.course_id "
+            "WHERE e.student_id = %s",
+            (student_id,)
+        )
+        enrolled_courses = cursor.fetchall()
+    except Exception:
+        enrolled_courses = []
+
+    if not enrolled_courses:
+        try:
+            cursor.execute(
+                f"SELECT e.*, c.course_code, COALESCE(c.`{title_col}`, c.course_code) AS course_name, COALESCE(c.units, 3) AS units "
+                "FROM enrollment_items ei "
+                "JOIN enrollments e ON ei.enrollment_id = e.enrollment_id "
+                "JOIN course_offerings co ON ei.offering_id = co.offering_id "
+                "JOIN courses c ON co.course_id = c.course_id "
+                "WHERE e.student_id = %s",
+                (student_id,)
+            )
+            enrolled_courses = cursor.fetchall()
+        except Exception:
+            pass
 
     cursor.close()
     conn.close()
 
-    return render_template('student_profile.html', student=student, enrolled_courses=enrolled_courses)
+    return render_template(
+        'student_profile.html',
+        student=student,
+        enrolled_courses=enrolled_courses,
+        enrollments=enrolled_courses
+    )
 
 
 
