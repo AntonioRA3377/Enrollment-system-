@@ -461,3 +461,12 @@
         document.head.appendChild(link);
     }, { passive: true });
 })();
+
+// Ensure all Bootstrap modals live directly under <body> so they are never blocked by backdrop layers
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.modal').forEach(function (modalEl) {
+        if (modalEl.parentElement !== document.body) {
+            document.body.appendChild(modalEl);
+        }
+    });
+});
