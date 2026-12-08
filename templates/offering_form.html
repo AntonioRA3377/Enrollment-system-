@@ -1,40 +1,85 @@
 {% extends 'base.html' %}
 
+{% block title %}{{ 'Edit' if offering else 'Add' }} Course Offering - Enrollment System{% endblock %}
+
 {% block content %}
-<h2>Add New Course Offering</h2>
+<div class="container py-2 py-md-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 toolbar-responsive">
+        <div>
+            <h2 class="mb-0">{{ 'Edit Course Offering #' ~ offering.offering_id if offering else 'Add New Course Offering' }}</h2>
+            <p class="text-muted small mb-0">Assign a course section, class schedule, room, and seat capacity</p>
+        </div>
+        <a href="{{ url_for('course_new') if 'course_new' in view_functions|default({}) else '/courses/new' }}" class="btn btn-outline-primary btn-sm">
+            + Create New Course First
+        </a>
+    </div>
+    <hr>
 
-<form method="POST" class="mt-3">
-    <div class="mb-3">
-        <label class="form-label">Select Course *</label>
-        <select name="course_id" class="form-select" required>
-            <option value="">-- Choose Course --</option>
-            {% for c in courses %}
-            <option value="{{ c.course_id }}">{{ c.course_code }} - {{ c.course_title }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    
-    <div class="mb-3">
-        <label class="form-label">Section Name *</label>
-        <input type="text" name="section_name" class="form-control" placeholder="e.g. BSIT-3A" required>
-    </div>
-    
-    <div class="mb-3">
-        <label class="form-label">Schedule *</label>
-        <input type="text" name="schedule" class="form-control" placeholder="e.g. MWF 9:00 AM - 10:30 AM" required>
-    </div>
-    
-    <div class="mb-3">
-        <label class="form-label">Room *</label>
-        <input type="text" name="room" class="form-control" placeholder="e.g. Lab 2" required>
-    </div>
-    
-    <div class="mb-3">
-        <label class="form-label">Capacity *</label>
-        <input type="number" name="capacity" class="form-control" value="40" required>
-    </div>
+    <form method="POST" class="mt-3">
+        <div class="row g-3">
+            <div class="col-12">
+                <label class="form-label mt-0">Select Course *</label>
+                <select name="course_id" class="form-select" required>
+                    <option value="">-- Choose Course --</option>
+                    {% for c in courses %}
+                    <option value="{{ c.course_id }}" {% if offering and offering.course_id == c.course_id %}selected{% endif %}>
+                        {{ c.course_code }} - {{ c.course_title }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
 
-    <button type="submit" class="btn btn-primary">Save Offering</button>
-    <a href="{{ url_for('offerings') }}" class="btn btn-secondary">Cancel</a>
-</form>
+            <div class="col-12 col-md-6">
+                <label class="form-label mt-0">Section Name *</label>
+                <input type="text" name="section_name" class="form-control"
+                       value="{{ (offering.section_name or offering.section) if offering else '' }}"
+                       placeholder="e.g. BSIT-3A" required>
+            </div>
+
+            <div class="col-12 col-md-6">
+                <label class="form-label mt-0">Room *</label>
+                <input type="text" name="room" class="form-control"
+                       value="{{ offering.room if offering else '' }}"
+                       placeholder="e.g. Lab 2 / Room 304" required>
+            </div>
+
+            <div class="col-12">
+                <label class="form-label mt-0">Class Schedule *</label>
+                <input type="text" name="schedule" class="form-control"
+                       value="{{ offering.schedule if offering else '' }}"
+                       placeholder="e.g. MWF 9:00 AM - 10:30 AM" required>
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label class="form-label mt-0">Semester *</label>
+                {% set cur_sem = offering.semester if offering and offering.semester else '1st Sem' %}
+                <select name="semester" class="form-select">
+                    <option value="1st Sem" {% if cur_sem == '1st Sem' %}selected{% endif %}>1st Sem</option>
+                    <option value="2nd Sem" {% if cur_sem == '2nd Sem' %}selected{% endif %}>2nd Sem</option>
+                    <option value="Summer" {% if cur_sem == 'Summer' %}selected{% endif %}>Summer</option>
+                </select>
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label class="form-label mt-0">Academic Year *</label>
+                <input type="text" name="academic_year" class="form-control"
+                       value="{{ offering.academic_year if offering and offering.academic_year else '2025-2026' }}"
+                       placeholder="e.g. 2025-2026" required>
+            </div>
+
+            <div class="col-12 col-md-4">
+                <label class="form-label mt-0">Max Seat Capacity *</label>
+                <input type="number" name="capacity" class="form-control"
+                       value="{{ offering.capacity if offering and offering.capacity else 40 }}" min="1" required>
+            </div>
+        </div>
+
+        <div class="mt-4 d-flex justify-content-between gap-2 toolbar-responsive">
+            <a href="{{ url_for('course_offerings') }}" class="btn btn-secondary">Cancel</a>
+            <button type="submit" class="btn btn-primary fw-bold">
+                <i class="bi bi-save me-1"></i> {{ 'Update Offering' if offering else 'Save Offering & Schedule' }}
+            </button>
+        </div>
+    </form>
+</div>
 {% endblock %}

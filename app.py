@@ -599,23 +599,220 @@ def courses():
 
 
 @app.route('/course_offerings', endpoint='course_offerings')
-@app.route('/offerings')
+@app.route('/offerings', endpoint='offerings')
 @login_required
 def course_offerings():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("""
-            SELECT co.*, c.course_code, COALESCE(c.course_title, c.course_code) AS course_title 
-            FROM course_offerings co 
+        cursor.execute("SHOW COLUMNS FROM courses")
+        c_cols = {c['Field'] for c in cursor.fetchall()}
+        title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
+
+        cursor.execute("SHOW COLUMNS FROM course_offerings")
+        co_cols = {c['Field'] for c in cursor.fetchall()}
+        sec_col = 'section_name' if 'section_name' in co_cols else ('section' if 'section' in co_cols else None)
+        sec_expr = f"co.`{sec_col}`" if sec_col else "'Sec A'"
+        sched_expr = "co.schedule" if 'schedule' in co_cols else "'TBA'"
+        room_expr = "co.room" if 'room' in co_cols else "'TBA'"
+        cap_expr = "COALESCE(co.capacity, 40)" if 'capacity' in co_cols else "40"
+        sem_expr = "co.semester" if 'semester' in co_cols else "'1st Sem'"
+        ay_expr = "co.academic_year" if 'academic_year' in co_cols else "'2025-2026'"
+
+        cursor.execute(f"""
+            SELECT co.offering_id, co.course_id, c.course_code,
+                   COALESCE(c.`{title_col}`, c.course_code) AS course_title,
+                   COALESCE(c.`{title_col}`, c.course_code) AS course_name,
+                   {sec_expr} AS section_name,
+                   {sched_expr} AS schedule,
+                   {room_expr} AS room,
+                   {cap_expr} AS capacity,
+                   {sem_expr} AS semester,
+                   {ay_expr} AS academic_year,
+                   (SELECT COUNT(*) FROM enrollments e WHERE e.offering_id = co.offering_id) AS enrolled_count
+            FROM course_offerings co
             JOIN courses c ON co.course_id = c.course_id
+            ORDER BY c.course_code, co.offering_id
         """)
-        offerings = cursor.fetchall()
-    except Exception:
-        offerings = []
+        offerings_list = cursor.fetchall()
+    except Exception as e:
+        flash(f'Error loading offerings: {str(e)}', 'danger')
+        offerings_list = []
+    finally:
+        cursor.close()
+        conn.close()
+    return render_template('course_offerings.html', offerings=offerings_list)
+
+
+@app.route('/offerings/new', methods=['GET', 'POST'], endpoint='offering_new')
+@app.route('/course_offerings/new', methods=['GET', 'POST'])
+@login_required
+def offering_new():
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    # Ensure schedule/room/capacity/semester/academic_year columns exist on course_offerings
+    cursor.execute("SHOW COLUMNS FROM course_offerings")
+    co_cols = {c['Field'] for c in cursor.fetchall()}
+    for col_name, col_def in [
+        ('section_name', "VARCHAR(50) DEFAULT 'Sec A'"),
+        ('schedule', "VARCHAR(100) DEFAULT 'TBA'"),
+        ('room', "VARCHAR(50) DEFAULT 'TBA'"),
+        ('capacity', "INT DEFAULT 40"),
+        ('semester', "VARCHAR(30) DEFAULT '1st Sem'"),
+        ('academic_year', "VARCHAR(30) DEFAULT '2025-2026'")
+    ]:
+        if col_name not in co_cols and not (col_name == 'section_name' and 'section' in co_cols):
+            try:
+                cursor.execute(f"ALTER TABLE course_offerings ADD COLUMN `{col_name}` {col_def}")
+                conn.commit()
+                co_cols.add(col_name)
+            except Exception:
+                pass
+
+    if request.method == 'POST':
+        course_id = request.form.get('course_id')
+        section_val = request.form.get('section_name', '').strip() or 'Sec A'
+        schedule_val = request.form.get('schedule', '').strip() or 'TBA'
+        room_val = request.form.get('room', '').strip() or 'TBA'
+        capacity_val = request.form.get('capacity', 40) or 40
+        semester_val = request.form.get('semester', '').strip() or '1st Sem'
+        ay_val = request.form.get('academic_year', '').strip() or '2025-2026'
+
+        try:
+            cols = ['course_id']
+            vals = [course_id]
+            if 'section_name' in co_cols:
+                cols.append('section_name')
+                vals.append(section_val)
+            elif 'section' in co_cols:
+                cols.append('section')
+                vals.append(section_val)
+            if 'schedule' in co_cols:
+                cols.append('schedule')
+                vals.append(schedule_val)
+            if 'room' in co_cols:
+                cols.append('room')
+                vals.append(room_val)
+            if 'capacity' in co_cols:
+                cols.append('capacity')
+                vals.append(capacity_val)
+            if 'semester' in co_cols:
+                cols.append('semester')
+                vals.append(semester_val)
+            if 'academic_year' in co_cols:
+                cols.append('academic_year')
+                vals.append(ay_val)
+
+            col_sql = ", ".join(f"`{c}`" for c in cols)
+            ph_sql = ", ".join(["%s"] * len(vals))
+            cursor.execute(f"INSERT INTO course_offerings ({col_sql}) VALUES ({ph_sql})", vals)
+            conn.commit()
+            flash('Course offering and schedule added successfully!', 'success')
+            cursor.close()
+            conn.close()
+            return redirect(url_for('course_offerings'))
+        except Exception as e:
+            conn.rollback()
+            flash(f'Error adding course offering: {str(e)}', 'danger')
+
+    cursor.execute("SHOW COLUMNS FROM courses")
+    c_cols = {c['Field'] for c in cursor.fetchall()}
+    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
+    cursor.execute(f"SELECT course_id, course_code, COALESCE(`{title_col}`, course_code) AS course_title FROM courses ORDER BY course_code")
+    courses_list = cursor.fetchall()
     cursor.close()
     conn.close()
-    return render_template('course_offerings.html', offerings=offerings)
+    return render_template('offering_form.html', courses=courses_list, offering=None)
+
+
+@app.route('/offerings/<int:offering_id>/edit', methods=['GET', 'POST'], endpoint='offering_edit')
+@login_required
+def offering_edit(offering_id):
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SHOW COLUMNS FROM course_offerings")
+    co_cols = {c['Field'] for c in cursor.fetchall()}
+
+    if request.method == 'POST':
+        course_id = request.form.get('course_id')
+        section_val = request.form.get('section_name', '').strip() or 'Sec A'
+        schedule_val = request.form.get('schedule', '').strip() or 'TBA'
+        room_val = request.form.get('room', '').strip() or 'TBA'
+        capacity_val = request.form.get('capacity', 40) or 40
+        semester_val = request.form.get('semester', '').strip() or '1st Sem'
+        ay_val = request.form.get('academic_year', '').strip() or '2025-2026'
+
+        try:
+            updates = ["`course_id` = %s"]
+            vals = [course_id]
+            if 'section_name' in co_cols:
+                updates.append("`section_name` = %s")
+                vals.append(section_val)
+            elif 'section' in co_cols:
+                updates.append("`section` = %s")
+                vals.append(section_val)
+            if 'schedule' in co_cols:
+                updates.append("`schedule` = %s")
+                vals.append(schedule_val)
+            if 'room' in co_cols:
+                updates.append("`room` = %s")
+                vals.append(room_val)
+            if 'capacity' in co_cols:
+                updates.append("`capacity` = %s")
+                vals.append(capacity_val)
+            if 'semester' in co_cols:
+                updates.append("`semester` = %s")
+                vals.append(semester_val)
+            if 'academic_year' in co_cols:
+                updates.append("`academic_year` = %s")
+                vals.append(ay_val)
+
+            vals.append(offering_id)
+            cursor.execute(f"UPDATE course_offerings SET {', '.join(updates)} WHERE offering_id = %s", vals)
+            conn.commit()
+            flash('Course offering updated successfully!', 'success')
+            cursor.close()
+            conn.close()
+            return redirect(url_for('course_offerings'))
+        except Exception as e:
+            conn.rollback()
+            flash(f'Error updating course offering: {str(e)}', 'danger')
+
+    cursor.execute("SELECT * FROM course_offerings WHERE offering_id = %s", (offering_id,))
+    offering = cursor.fetchone()
+    if not offering:
+        cursor.close()
+        conn.close()
+        flash('Course offering not found.', 'danger')
+        return redirect(url_for('course_offerings'))
+
+    cursor.execute("SHOW COLUMNS FROM courses")
+    c_cols = {c['Field'] for c in cursor.fetchall()}
+    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
+    cursor.execute(f"SELECT course_id, course_code, COALESCE(`{title_col}`, course_code) AS course_title FROM courses ORDER BY course_code")
+    courses_list = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    return render_template('offering_form.html', courses=courses_list, offering=offering)
+
+
+@app.route('/offerings/<int:offering_id>/delete', methods=['POST'], endpoint='offering_delete')
+@login_required
+def offering_delete(offering_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM course_offerings WHERE offering_id = %s", (offering_id,))
+        conn.commit()
+        flash('Course offering deleted successfully!', 'success')
+    except Exception as e:
+        conn.rollback()
+        flash(f'Cannot delete offering (it may have active student enrollments): {str(e)}', 'danger')
+    finally:
+        cursor.close()
+        conn.close()
+    return redirect(url_for('course_offerings'))
 
 
 
