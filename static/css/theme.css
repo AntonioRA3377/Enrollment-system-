@@ -1271,5 +1271,5 @@ input, select, textarea, .form-control, .form-select {
 }
 
 /* Ensure Bootstrap modals always sit above backdrops and navigation */
-.modal-backdrop { z-index: 1085 !important; }
-.modal { z-index: 1090 !important; }
+.modal-backdrop { z-index: 1990 !important; }
+.modal { z-index: 2000 !important; }

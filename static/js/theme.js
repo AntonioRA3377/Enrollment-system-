@@ -470,3 +470,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 });
+
+document.addEventListener('show.bs.modal', function (e) {
+    if (e.target && e.target.parentElement !== document.body) {
+        document.body.appendChild(e.target);
+    }
+    e.target.style.zIndex = '2000';
+});
