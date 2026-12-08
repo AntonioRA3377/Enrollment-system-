@@ -477,12 +477,13 @@ def statement_of_account(student_id):
     cursor = conn.cursor(dictionary=True)
 
     try:
-        cursor.execute("""
-            SELECT s.*, p.program_name, p.program_code 
-            FROM students s 
-            LEFT JOIN programs p ON s.program_id = p.program_id 
-            WHERE s.student_id = %s
-        """, (student_id,))
+        cursor.execute(
+            "SELECT s.*, p.program_name, p.program_code "
+            "FROM students s "
+            "LEFT JOIN programs p ON s.program_id = p.program_id "
+            "WHERE s.student_id = %s",
+            (student_id,)
+        )
         student = cursor.fetchone()
     except Exception:
         cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
@@ -494,75 +495,75 @@ def statement_of_account(student_id):
         flash('Student record not found.', 'danger')
         return redirect(url_for('students'))
 
-    cursor.execute("""
-        SELECT * FROM enrollments 
-        WHERE student_id = %s 
-        ORDER BY enrollment_id DESC LIMIT 1
-    """, (student_id,))
-    enrollment = cursor.fetchone()
+    cursor.execute(
+        "SELECT * FROM enrollments WHERE student_id = %s ORDER BY enrollment_id DESC",
+        (student_id,)
+    )
+    all_enrollments = cursor.fetchall()
+    enrollment = all_enrollments[0] if all_enrollments else None
+
+    cursor.execute("SHOW COLUMNS FROM courses")
+    c_cols = {c['Field'] for c in cursor.fetchall()}
+    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
 
     enrolled_courses = []
-    total_units = 0
-    tuition_fee = 0
-    miscellaneous_fee = 0
-    grand_total = 0
+    if all_enrollments:
+        try:
+            cursor.execute(
+                f"SELECT DISTINCT co.*, c.course_code, "
+                f"COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
+                f"COALESCE(c.units, 3) AS units "
+                f"FROM enrollments e "
+                f"JOIN course_offerings co ON e.offering_id = co.offering_id "
+                f"JOIN courses c ON co.course_id = c.course_id "
+                f"WHERE e.student_id = %s "
+                f"ORDER BY c.course_code",
+                (student_id,)
+            )
+            enrolled_courses = cursor.fetchall()
+        except Exception:
+            enrolled_courses = []
+
+        if not enrolled_courses:
+            try:
+                cursor.execute(
+                    f"SELECT DISTINCT co.*, c.course_code, "
+                    f"COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
+                    f"COALESCE(c.units, 3) AS units "
+                    f"FROM enrollment_items ei "
+                    f"JOIN enrollments e ON ei.enrollment_id = e.enrollment_id "
+                    f"JOIN course_offerings co ON ei.offering_id = co.offering_id "
+                    f"JOIN courses c ON co.course_id = c.course_id "
+                    f"WHERE e.student_id = %s "
+                    f"ORDER BY c.course_code",
+                    (student_id,)
+                )
+                enrolled_courses = cursor.fetchall()
+            except Exception:
+                enrolled_courses = []
+
+    total_units = sum(int(item.get('units') or 3) for item in enrolled_courses)
+    tuition_fee = total_units * 500
+    miscellaneous_fee = 1500 if enrolled_courses else 0
+    grand_total = tuition_fee + miscellaneous_fee
+
     total_paid = 0
-    balance_due = 0
-
-    if enrollment:
-        try:
-            cursor.execute("""
-                SELECT co.*, c.course_code, 
-                       COALESCE(c.course_title, c.course_code) AS course_title,
-                       COALESCE(c.units, 3) AS units 
-                FROM enrollment_items ei 
-                JOIN course_offerings co ON ei.offering_id = co.offering_id 
-                JOIN courses c ON co.course_id = c.course_id 
-                WHERE ei.enrollment_id = %s
-            """, (enrollment['enrollment_id'],))
-            enrolled_courses = cursor.fetchall()
-        except Exception:
-            cursor.execute("""
-                SELECT co.*, c.course_code, 
-                       COALESCE(c.course_title, c.course_code) AS course_title,
-                       COALESCE(c.units, 3) AS units 
-                FROM enrollments e 
-                JOIN course_offerings co ON e.offering_id = co.offering_id 
-                JOIN courses c ON co.course_id = c.course_id 
-                WHERE e.enrollment_id = %s
-            """, (enrollment['enrollment_id'],))
-            enrolled_courses = cursor.fetchall()
-
-        total_units = sum(item.get('units', 3) or 3 for item in enrolled_courses)
-        tuition_fee = total_units * 500
-        miscellaneous_fee = 1500
-        grand_total = tuition_fee + miscellaneous_fee
-
-        try:
-            cursor.execute("""
-                SELECT IFNULL(SUM(amount), 0) AS total_paid 
-                FROM payments 
-                WHERE enrollment_id = %s
-            """, (enrollment['enrollment_id'],))
-            res = cursor.fetchone()
-            total_paid = res['total_paid'] if res else 0
-        except Exception:
-            total_paid = 0
-
-        balance_due = grand_total - total_paid
-
     payments_history = []
     try:
-        cursor.execute("""
-            SELECT p.* 
-            FROM payments p 
-            JOIN enrollments e ON p.enrollment_id = e.enrollment_id 
-            WHERE e.student_id = %s 
-            ORDER BY p.payment_id DESC
-        """, (student_id,))
+        cursor.execute(
+            "SELECT p.* FROM payments p "
+            "JOIN enrollments e ON p.enrollment_id = e.enrollment_id "
+            "WHERE e.student_id = %s "
+            "ORDER BY p.payment_id DESC",
+            (student_id,)
+        )
         payments_history = cursor.fetchall()
+        total_paid = sum(float(p.get('amount') or 0) for p in payments_history)
     except Exception:
         payments_history = []
+        total_paid = 0
+
+    balance_due = grand_total - total_paid
 
     cursor.close()
     conn.close()
