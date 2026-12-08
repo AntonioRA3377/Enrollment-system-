@@ -23,7 +23,7 @@
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
       <h2 class="mb-0 fs-3">Student Portal</h2>
-      <p class="text-muted small mb-0">Enrollment Status &amp; Course Schedule</p>
+      <p class="text-muted small mb-0">Enrollment Status, Tuition Due Date &amp; Course Schedule</p>
     </div>
     <div class="d-flex align-items-center gap-2">
       <span class="badge bg-success">Role: Student</span>
@@ -34,7 +34,7 @@
   {% if student %}
   <div class="card shadow-sm mb-4">
     <div class="card-header bg-primary text-white fw-bold">
-      Student Profile Information
+      Student Profile &amp; Billing Overview
     </div>
     <div class="card-body">
       <div class="row g-3 align-items-center">
@@ -42,14 +42,29 @@
           <p class="mb-1 text-muted small">Student ID</p>
           <h5 class="fw-bold mb-0">#{{ student.student_id }}</h5>
         </div>
-        <div class="col-6 col-md-4">
+        <div class="col-6 col-md-3">
           <p class="mb-1 text-muted small">Full Name</p>
           <h5 class="fw-bold mb-0">{{ student.first_name }} {{ student.last_name }}</h5>
         </div>
-        <div class="col-12 col-md-5">
+        <div class="col-6 col-md-3">
+          <p class="mb-1 text-muted small">Balance Due</p>
+          {% if billing %}
+            <h5 class="fw-bold mb-0 {{ 'text-success' if billing.balance_due <= 0 else 'text-danger' }}">
+              ₱{{ "%.2f"|format(billing.balance_due) }}
+            </h5>
+            {% if billing.due_date %}
+              <small class="text-muted">Due: {{ billing.due_date }} ({{ billing.due_status }})</small>
+            {% endif %}
+          {% else %}
+            <h5 class="fw-bold mb-0">₱0.00</h5>
+          {% endif %}
+        </div>
+        <div class="col-12 col-md-3">
           <div class="d-flex flex-wrap gap-2 justify-content-md-end">
-            <a href="/enrollment/confirmation/{{ student.student_id }}" class="btn btn-outline-primary btn-sm flex-fill flex-md-grow-0">Print COR</a>
-            <a href="/student/{{ student.student_id }}/soa" class="btn btn-primary btn-sm flex-fill flex-md-grow-0">Statement of Account</a>
+            <a href="/enrollment/confirmation/{{ student.student_id }}" class="btn btn-outline-primary btn-sm flex-fill">Print COR</a>
+            <a href="/student/{{ student.student_id }}/soa" class="btn btn-success btn-sm flex-fill fw-bold">
+              {{ 'Pay Fees / SOA' if billing and billing.balance_due > 0 else 'View SOA' }}
+            </a>
           </div>
         </div>
       </div>

@@ -3,7 +3,112 @@ import io
 import re
 import csv
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
+
+def compute_student_billing(cursor, student_id):
+    cursor.execute("SELECT * FROM enrollments WHERE student_id = %s ORDER BY enrollment_id ASC", (student_id,))
+    all_enrollments = cursor.fetchall()
+    enrollment = all_enrollments[-1] if all_enrollments else None
+    earliest_enr = all_enrollments[0] if all_enrollments else None
+
+    cursor.execute("SHOW COLUMNS FROM courses")
+    c_cols = {c['Field'] for c in cursor.fetchall()}
+    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
+
+    enrolled_courses = []
+    if all_enrollments:
+        try:
+            cursor.execute(
+                f"SELECT DISTINCT co.*, c.course_code, "
+                f"COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
+                f"COALESCE(c.units, 3) AS units "
+                f"FROM enrollments e "
+                f"JOIN course_offerings co ON e.offering_id = co.offering_id "
+                f"JOIN courses c ON co.course_id = c.course_id "
+                f"WHERE e.student_id = %s ORDER BY c.course_code",
+                (student_id,)
+            )
+            enrolled_courses = cursor.fetchall()
+        except Exception:
+            enrolled_courses = []
+
+        if not enrolled_courses:
+            try:
+                cursor.execute(
+                    f"SELECT DISTINCT co.*, c.course_code, "
+                    f"COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
+                    f"COALESCE(c.units, 3) AS units "
+                    f"FROM enrollment_items ei "
+                    f"JOIN enrollments e ON ei.enrollment_id = e.enrollment_id "
+                    f"JOIN course_offerings co ON ei.offering_id = co.offering_id "
+                    f"JOIN courses c ON co.course_id = c.course_id "
+                    f"WHERE e.student_id = %s ORDER BY c.course_code",
+                    (student_id,)
+                )
+                enrolled_courses = cursor.fetchall()
+            except Exception:
+                enrolled_courses = []
+
+    total_units = sum(int(item.get('units') or 3) for item in enrolled_courses)
+    tuition_fee = total_units * 500
+    miscellaneous_fee = 1500 if enrolled_courses else 0
+    grand_total = float(tuition_fee + miscellaneous_fee)
+
+    payments_history = []
+    try:
+        cursor.execute(
+            "SELECT DISTINCT p.* FROM payments p "
+            "JOIN enrollments e ON p.enrollment_id = e.enrollment_id "
+            "WHERE e.student_id = %s ORDER BY p.payment_id DESC",
+            (student_id,)
+        )
+        payments_history = cursor.fetchall()
+    except Exception:
+        payments_history = []
+
+    total_paid = sum(float(p.get('amount') or 0) for p in payments_history)
+    balance_due = max(0.0, grand_total - total_paid)
+
+    due_date_str = None
+    due_status = 'No Balance'
+    is_overdue = False
+    if earliest_enr and earliest_enr.get('enrollment_date'):
+        ed = earliest_enr['enrollment_date']
+        if isinstance(ed, str):
+            try:
+                ed_dt = datetime.strptime(ed[:19], '%Y-%m-%d %H:%M:%S')
+            except Exception:
+                ed_dt = datetime.now()
+        else:
+            ed_dt = ed
+        due_dt = ed_dt + timedelta(days=15)
+        due_date_str = due_dt.strftime('%Y-%m-%d')
+        if grand_total > 0 and balance_due <= 0:
+            due_status = 'Paid in Full'
+        elif balance_due > 0:
+            if datetime.now() > due_dt:
+                due_status = 'Overdue'
+                is_overdue = True
+            elif (due_dt - datetime.now()).days <= 5:
+                due_status = 'Due Soon'
+            else:
+                due_status = 'On Schedule'
+
+    return {
+        'enrollment': enrollment,
+        'courses': enrolled_courses,
+        'total_units': total_units,
+        'tuition_fee': tuition_fee,
+        'miscellaneous_fee': miscellaneous_fee,
+        'grand_total': grand_total,
+        'total_paid': total_paid,
+        'balance_due': balance_due,
+        'payments': payments_history,
+        'due_date': due_date_str,
+        'due_status': due_status,
+        'is_overdue': is_overdue,
+    }
+
 from functools import wraps
 import mysql.connector
 from flask import Flask, render_template, request, redirect, url_for, flash, session, Response, send_file, abort
@@ -393,6 +498,23 @@ def admin_dashboard():
     cursor.execute("SELECT COUNT(*) AS total FROM enrollments")
     total_enrollments = cursor.fetchone()['total']
 
+    total_collected = 0.0
+    recent_payments = []
+    try:
+        cursor.execute("SELECT COALESCE(SUM(amount), 0) AS total FROM payments")
+        total_collected = float(cursor.fetchone()['total'] or 0)
+        cursor.execute(
+            "SELECT p.*, s.student_id, s.student_number, s.first_name, s.last_name "
+            "FROM payments p "
+            "JOIN enrollments e ON p.enrollment_id = e.enrollment_id "
+            "JOIN students s ON e.student_id = s.student_id "
+            "ORDER BY p.payment_id DESC LIMIT 8"
+        )
+        recent_payments = cursor.fetchall()
+    except Exception:
+        total_collected = 0.0
+        recent_payments = []
+
     cursor.close()
     conn.close()
 
@@ -401,7 +523,9 @@ def admin_dashboard():
         total_students=total_students,
         total_courses=total_courses,
         total_offerings=total_offerings,
-        total_enrollments=total_enrollments
+        total_enrollments=total_enrollments,
+        total_collected=total_collected,
+        recent_payments=recent_payments
     )
 
 @app.route('/student/dashboard')
@@ -458,13 +582,15 @@ def student_dashboard():
             """, (student_id,))
             enrolled_courses = cursor.fetchall()
 
+    billing = compute_student_billing(cursor, student['student_id']) if student else None
     cursor.close()
     conn.close()
 
     return render_template(
         'student_dashboard.html',
         student=student,
-        enrolled_courses=enrolled_courses
+        enrolled_courses=enrolled_courses,
+        billing=billing
     )
 
 
@@ -495,92 +621,103 @@ def statement_of_account(student_id):
         flash('Student record not found.', 'danger')
         return redirect(url_for('students'))
 
-    cursor.execute(
-        "SELECT * FROM enrollments WHERE student_id = %s ORDER BY enrollment_id DESC",
-        (student_id,)
-    )
-    all_enrollments = cursor.fetchall()
-    enrollment = all_enrollments[0] if all_enrollments else None
-
-    cursor.execute("SHOW COLUMNS FROM courses")
-    c_cols = {c['Field'] for c in cursor.fetchall()}
-    title_col = 'course_title' if 'course_title' in c_cols else ('course_name' if 'course_name' in c_cols else 'course_code')
-
-    enrolled_courses = []
-    if all_enrollments:
-        try:
-            cursor.execute(
-                f"SELECT DISTINCT co.*, c.course_code, "
-                f"COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
-                f"COALESCE(c.units, 3) AS units "
-                f"FROM enrollments e "
-                f"JOIN course_offerings co ON e.offering_id = co.offering_id "
-                f"JOIN courses c ON co.course_id = c.course_id "
-                f"WHERE e.student_id = %s "
-                f"ORDER BY c.course_code",
-                (student_id,)
-            )
-            enrolled_courses = cursor.fetchall()
-        except Exception:
-            enrolled_courses = []
-
-        if not enrolled_courses:
-            try:
-                cursor.execute(
-                    f"SELECT DISTINCT co.*, c.course_code, "
-                    f"COALESCE(c.`{title_col}`, c.course_code) AS course_title, "
-                    f"COALESCE(c.units, 3) AS units "
-                    f"FROM enrollment_items ei "
-                    f"JOIN enrollments e ON ei.enrollment_id = e.enrollment_id "
-                    f"JOIN course_offerings co ON ei.offering_id = co.offering_id "
-                    f"JOIN courses c ON co.course_id = c.course_id "
-                    f"WHERE e.student_id = %s "
-                    f"ORDER BY c.course_code",
-                    (student_id,)
-                )
-                enrolled_courses = cursor.fetchall()
-            except Exception:
-                enrolled_courses = []
-
-    total_units = sum(int(item.get('units') or 3) for item in enrolled_courses)
-    tuition_fee = total_units * 500
-    miscellaneous_fee = 1500 if enrolled_courses else 0
-    grand_total = tuition_fee + miscellaneous_fee
-
-    total_paid = 0
-    payments_history = []
-    try:
-        cursor.execute(
-            "SELECT p.* FROM payments p "
-            "JOIN enrollments e ON p.enrollment_id = e.enrollment_id "
-            "WHERE e.student_id = %s "
-            "ORDER BY p.payment_id DESC",
-            (student_id,)
-        )
-        payments_history = cursor.fetchall()
-        total_paid = sum(float(p.get('amount') or 0) for p in payments_history)
-    except Exception:
-        payments_history = []
-        total_paid = 0
-
-    balance_due = grand_total - total_paid
-
+    billing = compute_student_billing(cursor, student_id)
     cursor.close()
     conn.close()
 
     return render_template(
         'statement_of_account.html',
         student=student,
-        enrollment=enrollment,
-        courses=enrolled_courses,
-        total_units=total_units,
-        tuition_fee=tuition_fee,
-        miscellaneous_fee=miscellaneous_fee,
-        grand_total=grand_total,
-        total_paid=total_paid,
-        balance_due=balance_due,
-        payments=payments_history
+        enrollment=billing['enrollment'],
+        courses=billing['courses'],
+        total_units=billing['total_units'],
+        tuition_fee=billing['tuition_fee'],
+        miscellaneous_fee=billing['miscellaneous_fee'],
+        grand_total=billing['grand_total'],
+        total_paid=billing['total_paid'],
+        balance_due=billing['balance_due'],
+        payments=billing['payments'],
+        due_date=billing['due_date'],
+        due_status=billing['due_status'],
+        is_overdue=billing['is_overdue']
     )
+
+
+@app.route('/student/<int:student_id>/pay', methods=['POST'], endpoint='student_pay_fees')
+@login_required
+def student_pay_fees(student_id):
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
+        student = cursor.fetchone()
+        if not student:
+            flash('Student record not found.', 'danger')
+            return redirect(url_for('students'))
+
+        billing = compute_student_billing(cursor, student_id)
+        if not billing['enrollment']:
+            flash('No active enrollment found to apply payment.', 'warning')
+            return redirect(url_for('statement_of_account', student_id=student_id))
+
+        try:
+            amount = round(float(request.form.get('amount', 0)), 2)
+        except ValueError:
+            amount = 0.0
+
+        method = request.form.get('payment_method', 'Online Payment').strip() or 'Online Payment'
+        ref_no = request.form.get('reference_no', '').strip() or f"PAY-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+
+        if amount <= 0:
+            flash('Please enter a valid payment amount greater than ₱0.00.', 'warning')
+            return redirect(url_for('statement_of_account', student_id=student_id))
+
+        if billing['balance_due'] > 0 and amount > billing['balance_due']:
+            amount = billing['balance_due']
+
+        cursor.execute("SHOW COLUMNS FROM payments")
+        p_cols = {c['Field'] for c in cursor.fetchall()}
+        for col_name, col_def in [
+            ('payment_method', "VARCHAR(50) DEFAULT 'Online Payment'"),
+            ('reference_no', "VARCHAR(100) NULL")
+        ]:
+            if col_name not in p_cols:
+                try:
+                    cursor.execute(f"ALTER TABLE payments ADD COLUMN `{col_name}` {col_def}")
+                    conn.commit()
+                    p_cols.add(col_name)
+                except Exception:
+                    pass
+
+        cols = ['enrollment_id', 'amount']
+        vals = [billing['enrollment']['enrollment_id'], amount]
+        if 'student_id' in p_cols:
+            cols.append('student_id')
+            vals.append(student_id)
+        if 'payment_date' in p_cols:
+            cols.append('payment_date')
+            vals.append(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+        if 'payment_method' in p_cols:
+            cols.append('payment_method')
+            vals.append(method)
+        if 'reference_no' in p_cols:
+            cols.append('reference_no')
+            vals.append(ref_no)
+
+        col_sql = ", ".join(f"`{c}`" for c in cols)
+        ph_sql = ", ".join(["%s"] * len(vals))
+        cursor.execute(f"INSERT INTO payments ({col_sql}) VALUES ({ph_sql})", vals)
+        conn.commit()
+
+        flash(f"Payment of ₱{amount:,.2f} via {method} recorded successfully!", 'success')
+    except Exception as e:
+        conn.rollback()
+        flash(f'Payment failed: {str(e)}', 'danger')
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for('statement_of_account', student_id=student_id))
 
 
 
