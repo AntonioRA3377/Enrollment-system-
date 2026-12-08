@@ -27,16 +27,49 @@ def allowed_file(filename):
 from dotenv import load_dotenv
 load_dotenv()
 
+import base64
+from mysql.connector import pooling
+
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
+_DB_POOL = None
+
 def get_db_connection():
-    db_host = os.getenv('DB_HOST', '127.0.0.1')
-    return mysql.connector.connect(
-        host=db_host,
-        user=os.getenv('DB_USER', 'root'),
-        password=os.getenv('DB_PASSWORD', 'admin1234'),
-        database=os.getenv('DB_NAME', 'enrollment_system_db'),
-        port=int(os.getenv('DB_PORT', 3306)),
-        ssl_disabled=db_host in ('127.0.0.1', 'localhost')
-    )
+    global _DB_POOL
+    if _DB_POOL is None:
+        db_host = os.getenv('DB_HOST', '127.0.0.1')
+        _DB_POOL = pooling.MySQLConnectionPool(
+            pool_name="enrollsys_pool",
+            pool_size=5,
+            pool_reset_session=True,
+            host=db_host,
+            user=os.getenv('DB_USER', 'root'),
+            password=os.getenv('DB_PASSWORD', 'admin1234'),
+            database=os.getenv('DB_NAME', 'enrollment_system_db'),
+            port=int(os.getenv('DB_PORT', 3306)),
+            ssl_disabled=db_host in ('127.0.0.1', 'localhost')
+        )
+    return _DB_POOL.get_connection()
+
+def encode_uploaded_photo(file_storage):
+    if not file_storage or not file_storage.filename or not allowed_file(file_storage.filename):
+        return None
+    ext = file_storage.filename.rsplit('.', 1)[1].lower()
+    mime = 'image/jpeg' if ext in ('jpg', 'jpeg') else f'image/{ext}'
+    raw = file_storage.read()
+    if not raw:
+        return None
+    return f"data:{mime};base64," + base64.b64encode(raw).decode('ascii')
+
+
+try:
+    _c = get_db_connection()
+    _cur = _c.cursor()
+    _cur.execute("ALTER TABLE students MODIFY COLUMN profile_image MEDIUMTEXT")
+    _c.commit()
+    _cur.close()
+    _c.close()
+except Exception:
+    pass
 
 def login_required(f):
     @wraps(f)
@@ -161,11 +194,9 @@ def student_new():
 
         profile_image = 'default_avatar.png'
         file = request.files.get('profile_image')
-        if file and file.filename != '' and allowed_file(file.filename):
-            ext = file.filename.rsplit('.', 1)[1].lower()
-            filename = f"{uuid.uuid4().hex}.{ext}"
-            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            profile_image = filename
+        encoded_photo = encode_uploaded_photo(file)
+        if encoded_photo:
+            profile_image = encoded_photo
 
         cursor.execute(
             "INSERT INTO students (student_number, first_name, last_name, email, program_id, profile_image) VALUES (%s, %s, %s, %s, %s, %s)",

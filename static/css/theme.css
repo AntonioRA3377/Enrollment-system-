@@ -1171,19 +1171,19 @@ img, svg, canvas {
 
 /* Page Entering & Leaving Transitions */
 main, .container {
-    animation: sysFadeSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sysFadeSlideUp 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 body.page-leaving main,
 body.page-leaving .container {
     opacity: 0 !important;
     transform: translateY(-8px) !important;
-    transition: opacity 0.18s ease, transform 0.18s ease !important;
+    transition: opacity 0.08s ease, transform 0.08s ease !important;
 }
 
 /* Staggered Card Entrance & Hover Lift */
 .card {
-    animation: sysScalePop 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sysScalePop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
                 box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
                 border-color 0.2s ease !important;

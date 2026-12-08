@@ -445,3 +445,19 @@
         document.body.classList.remove('page-leaving');
     });
 })();
+
+// Instant Hover/Touch Prefetching for Fast Page Transitions
+(function () {
+    const prefetched = new Set();
+    document.addEventListener('pointerover', function (e) {
+        const a = e.target.closest('a[href]');
+        if (!a) return;
+        const href = a.getAttribute('href');
+        if (!href || href.startsWith('#') || href.startsWith('http') || href.includes('logout') || href.includes('delete') || prefetched.has(href)) return;
+        prefetched.add(href);
+        const link = document.createElement('link');
+        link.rel = 'prefetch';
+        link.href = href;
+        document.head.appendChild(link);
+    }, { passive: true });
+})();
